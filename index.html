@@ -523,6 +523,116 @@ fvLoad();setInterval(fvLoad,20000);
   }
 })();
 </script>
+<!-- SEUL AJOUT 3 - CHAQUE VIDEO A SES PROPRES COMMENTAIRES POUR TOUT LE MONDE - SANS RIEN TOUCHER -->
+<script>
+(function(){
+  function fvCleanComments(arr){
+    var seen={}; var out=[];
+    (arr||[]).forEach(function(c){
+      if(!c) return;
+      var name=(c.name||c[0]||'Fan').toString().trim();
+      var text=(c.text||c[1]||'').toString().trim();
+      if(!text) return;
+      var k=name+'|'+text;
+      if(seen[k]) return; seen[k]=1;
+      out.push({name:name,text:text});
+    });
+    return out;
+  }
+  function fvMergeForVideo(v, serverList){
+    var local = v.comments||[];
+    var server = [];
+    if(serverList){
+      serverList.forEach(function(sv){
+        var link=(sv.link||sv.Link||sv.url||'').toString().trim();
+        if(link && link===v.link){
+          if(Array.isArray(sv.comments)) server=server.concat(sv.comments);
+          if(typeof sv.comments==='string' && sv.comments){ try{ server=server.concat(JSON.parse(sv.comments)); }catch(e){} }
+        }
+      });
+    }
+    var merged = fvCleanComments(local.concat(server));
+    v.comments = merged;
+    try{
+      var k2=(v.link||v.id||'').trim();
+      var sc = JSON.parse(localStorage.getItem('freddyv_comments_v2')||'{}');
+      sc[k2]=merged;
+      localStorage.setItem('freddyv_comments_v2', JSON.stringify(sc));
+    }catch(e){}
+    return merged;
+  }
+  function fvShowCommentsFor(v){
+    var list=document.getElementById('commentList');
+    if(!list) return;
+    var head=document.querySelector('#commentModal .sheetHead');
+    if(head) head.childNodes[0].textContent='💬 Commentaires - '+v.title+' ';
+    if(v.comments && v.comments.length){
+      list.innerHTML=v.comments.map(function(c){return '<div class="comment"><div class="avatar">'+(c.name||'F')[0].toUpperCase()+'</div><div><b>'+c.name+'</b><br>'+c.text+'</div></div>';}).join('');
+    }else{
+      list.innerHTML='<p style="text-align:center;color:#888">Aucun commentaire sur cette vidéo.<br>Sois le premier ! (0 commentaire)</p>';
+    }
+    document.getElementById('commentModal').classList.add('open');
+  }
+  var _origOpen = window.openComments;
+  window.openComments = async function(id){
+    try{ window.currentId=id; }catch(e){}
+    var v=null;
+    try{ v=window.videos.find(function(x){return x.id===id;}); }catch(e){}
+    if(!v){ if(typeof _origOpen==='function') return _origOpen(id); return; }
+    // 1. Montre tout de suite les commentaires locaux de CETTE vidéo
+    fvShowCommentsFor(v);
+    // 2. Va chercher les commentaires de CETTE vidéo pour tout le monde
+    try{
+      var r=await fetch(API_URL); var d=await r.json();
+      var list=Array.isArray(d)?d:(d.videos||d.data||d.rows||[]);
+      // Cas comments_by_link : [?, link, ?, name, text]
+      if(d.comments_by_link && Array.isArray(d.comments_by_link)){
+        var extra=[];
+        d.comments_by_link.forEach(function(c){
+          var link2=''; var nm=''; var tx='';
+          if(Array.isArray(c)){ link2=c[1]||''; nm=c[3]||c[2]||''; tx=c[4]||c[3]||''; }
+          else{ link2=c.link||''; nm=c.name||''; tx=c.text||''; }
+          if(link2===v.link) extra.push({name:nm||'Fan', text:tx});
+        });
+        if(extra.length){
+          v.comments=fvCleanComments((v.comments||[]).concat(extra));
+        }
+      }
+      fvMergeForVideo(v, list);
+      fvShowCommentsFor(v);
+      try{ if(typeof window.render==='function') window.render(); }catch(e){}
+      try{ if(typeof window.updatePublishStats==='function') window.updatePublishStats(); }catch(e){}
+    }catch(e){}
+  };
+  var _origAdd = window.addComment;
+  window.addComment = async function(){
+    var nameEl=document.getElementById('commentName');
+    var textEl=document.getElementById('commentText');
+    var name=(nameEl?nameEl.value.trim():'')||window.myChannel||'Fan';
+    var text=textEl?textEl.value.trim():'';
+    if(!text) return;
+    var v=null;
+    try{ v=window.videos.find(function(x){return x.id===window.currentId;}); }catch(e){}
+    if(!v){ if(typeof _origAdd==='function') return _origAdd(); return; }
+    // Ajoute à CETTE vidéo seulement
+    v.comments = fvCleanComments((v.comments||[]).concat([{name:name, text:text}]));
+    try{
+      var k2=(v.link||v.id||'').trim();
+      var sc=JSON.parse(localStorage.getItem('freddyv_comments_v2')||'{}'); sc[k2]=v.comments;
+      localStorage.setItem('freddyv_comments_v2', JSON.stringify(sc));
+    }catch(e){}
+    if(textEl) textEl.value='';
+    fvShowCommentsFor(v);
+    try{
+      await fetch(API_URL,{method:'POST',body:JSON.stringify({action:'comment',videoId:window.currentId,link:v.link,name:name,text:text})});
+    }catch(e){}
+    // Recharge les commentaires de CETTE vidéo pour tout le monde
+    setTimeout(function(){ window.openComments(window.currentId); }, 800);
+    try{ if(typeof window.render==='function') window.render(); }catch(e){}
+    try{ if(typeof window.updatePublishStats==='function') window.updatePublishStats(); }catch(e){}
+  };
+})();
+</script>
 <!-- FIN AJOUTS -->
 </body>
 </html>
