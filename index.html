@@ -445,5 +445,84 @@ function saveChannel(){let n=normalizeChannel(document.getElementById('channelNa
 async function publishVideo(){let title=document.getElementById('pubTitle').value.trim();let desc=document.getElementById('pubDesc').value.trim();let author=normalizeChannel(document.getElementById('pubAuthor').value.trim()||myChannel);let link=document.getElementById('pubLink').value.trim();if(!link||!title)return alert('Mets le titre et le lien !');myChannel=author;localStorage.setItem('freddyv_channel',author);let src='youtube';if(link.includes('tiktok'))src='tiktok';if(link.includes('facebook'))src='facebook';let nid='local-'+Date.now();let nv={id:nid,title,desc,author,source:src,link,likes:0,views:0,shares:0,comments:[],saved:false};realCounts[keyOf(nv)]={views:0,likes:0,shares:0};savedComments[keyOf(nv)]=[];saveCounts();saveAllComments();videos.unshift(nv);filtered=videos;let b=JSON.parse(localStorage.getItem('freddyv_local_backup')||'[]');b.unshift(nv);localStorage.setItem('freddyv_local_backup',JSON.stringify(b));trackEvent('publish_video',{video_title:title,video_author:author});try{await fetch(API_URL,{method:'POST',body:JSON.stringify({action:'add',title,desc,author,link,source:src})});}catch(e){}closePublish();clearSearch();render();updatePublishStats();alert('✅ Publié ! Commence à 0 vues • 0 likes • 0 commentaires • 0 partages !');}
 loadVideos();
 </script>
+<!-- SEUL AJOUT 1 - TOUT LE MONDE VOIT CHAINES + COMMENTAIRES - RIEN TOUCHE -->
+<div id="fvGlobalBtn" onclick="document.getElementById('fvGlobalBox').style.display='flex'" style="position:fixed;bottom:75px;left:12px;z-index:999;background:#fe2c55;color:#fff;padding:10px 14px;border-radius:20px;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 4px 15px rgba(0,0,0,.5)">🌍 Tout le monde</div>
+<div id="fvGlobalBox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:1000;align-items:flex-end;justify-content:center">
+<div style="background:#fff;color:#111;width:100%;max-width:500px;max-height:85vh;border-radius:20px 20px 0 0;overflow:hidden;display:flex;flex-direction:column">
+<div style="padding:14px;text-align:center;font-weight:800;border-bottom:1px solid #eee;position:relative">🌍 Tout le monde <span onclick="document.getElementById('fvGlobalBox').style.display='none'" style="position:absolute;right:14px;cursor:pointer">✕</span></div>
+<div style="padding:12px;overflow-y:auto;flex:1">
+<div style="display:flex;gap:6px;margin-bottom:10px"><button onclick="fvShow('chaines')" id="fvBtnCh" style="flex:1;padding:10px;background:#fe2c55;color:#fff;border:none;border-radius:12px;font-weight:800">📺 Toutes les Chaînes</button><button onclick="fvShow('coms')" id="fvBtnCo" style="flex:1;padding:10px;background:#eee;border:none;border-radius:12px;font-weight:800">💬 Tous les Commentaires</button></div>
+<div id="fvGlobalList" style="font-size:14px;line-height:1.5">Chargement...</div>
+</div>
+</div>
+</div>
+<script>
+let fvData=[];let fvMode='chaines';
+async function fvLoad(){
+  try{
+    let url=(typeof API_URL!=='undefined'?API_URL:"https://script.google.com/macros/s/AKfycbxPhYOEpAVmi0VcwkIhZ9wiMCmykD6qgmVvvfoEPOeeVnzm3ZV-4JFt6EMHHhlKsRDwMw/exec");
+    let r=await fetch(url);let d=await r.json();
+    fvData=Array.isArray(d)?d:(d.videos||d.data||d.rows||[]);
+    if(window.videos&&window.videos.length){window.videos.forEach(v=>{if(!fvData.find(x=>x.link===v.link))fvData.push(v);});}
+    if(d.comments_by_link&&Array.isArray(d.comments_by_link)){d.comments_by_link.forEach(c=>{let v=fvData.find(x=>x.link===c[1]||x.link===c.link);if(v){if(!v.comments)v.comments=[];v.comments.push({name:c[3]||c.name||'Fan',text:c[4]||c.text||''});}});}
+    fvRender();
+  }catch(e){document.getElementById('fvGlobalList').innerHTML='Pas de connexion, réessaie.';}
+}
+function fvShow(m){fvMode=m;document.getElementById('fvBtnCh').style.background=m==='chaines'?'#fe2c55':'#eee';document.getElementById('fvBtnCh').style.color=m==='chaines'?'#fff':'#111';document.getElementById('fvBtnCo').style.background=m==='coms'?'#fe2c55':'#eee';document.getElementById('fvBtnCo').style.color=m==='coms'?'#fff':'#111';fvRender();}
+function fvRender(){
+  let box=document.getElementById('fvGlobalList');if(!box)return;
+  if(!fvData.length){box.innerHTML='Aucune chaîne pour le moment.';return;}
+  if(fvMode==='chaines'){
+    let chans={};fvData.forEach(v=>{let a=v.author||v.Author||'Freddy V';if(!chans[a])chans[a]={name:a,count:0,likes:0,views:0};chans[a].count++;chans[a].likes+=Number(v.likes||0);chans[a].views+=Number(v.views||0);});
+    box.innerHTML=Object.values(chans).map(c=>'<div style="background:#f5f5f5;padding:12px;border-radius:12px;margin-bottom:8px;display:flex;gap:10px;align-items:center"><img src="https://i.pravatar.cc/100?u='+encodeURIComponent(c.name)+'" style="width:48px;height:48px;border-radius:50%"><div><b>@'+c.name+'</b><br><small>'+c.count+' vidéo(s) • 👁️ '+c.views+' vues • ❤️ '+c.likes+' likes</small></div></div>').join('');
+  }else{
+    let all=[];fvData.forEach(v=>{(v.comments||[]).forEach(c=>{all.push({video:v.title||'Vidéo',author:v.author||'',name:c.name||'Fan',text:c.text||''});});});
+    if(!all.length){box.innerHTML='<p style="text-align:center;color:#888">Aucun commentaire pour le moment.<br>Quand quelqu\'un commente, tout le monde le voit ici.</p>';return;}
+    box.innerHTML=all.map(c=>'<div style="background:#f5f5f5;padding:12px;border-radius:12px;margin-bottom:8px"><b>'+c.name+'</b> <small style="color:#888">sur "'+c.video+'" de @'+c.author+'</small><br>'+c.text+'</div>').join('');
+  }
+}
+fvLoad();setInterval(fvLoad,20000);
+</script>
+<!-- SEUL AJOUT 2 - NOUVELLES VIDEOS EN HAUT, ANCIENNES EN BAS SELON DATE - SANS RIEN TOUCHER -->
+<script>
+(function(){
+  var fvSeq={}; var fvCounter=0;
+  function fvTime(v){
+    if(!v) return 0;
+    if(v.id && String(v.id).indexOf('local-')===0){ var t=parseInt(String(v.id).replace('local-','')); if(t) return t; }
+    if(v.date) { var d=Date.parse(v.date); if(d) return d; }
+    if(v.createdAt) { var d2=Date.parse(v.createdAt); if(d2) return d2; }
+    if(v.timestamp) { var n=Number(v.timestamp); if(n) return n; }
+    var k=(v.link||v.id||'').toString().trim();
+    if(!(k in fvSeq)){ fvCounter++; fvSeq[k]=fvCounter; }
+    return 1000000 + fvSeq[k];
+  }
+  function fvSort(arr){
+    if(!arr||!arr.length) return;
+    arr.forEach(function(v){ if(!v._fvSeqDone){ fvTime(v); } });
+    arr.sort(function(a,b){ return fvTime(b)-fvTime(a); });
+  }
+  var _origRender = window.render;
+  if(typeof _origRender==='function' && !_origRender._fvWrapped){
+    var _newRender = function(){
+      try{ fvSort(window.videos); fvSort(window.filtered); }catch(e){}
+      return _origRender();
+    };
+    _newRender._fvWrapped=true;
+    window.render=_newRender;
+  }
+  var _origDoSearch = window.doSearch;
+  if(typeof _origDoSearch==='function' && !_origDoSearch._fvWrapped){
+    var _newSearch=function(q){
+      var r=_origDoSearch(q);
+      try{ fvSort(window.filtered); }catch(e){}
+      return r;
+    };
+    _newSearch._fvWrapped=true;
+    window.doSearch=_newSearch;
+  }
+})();
+</script>
+<!-- FIN AJOUTS -->
 </body>
 </html>
