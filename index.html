@@ -61,14 +61,14 @@ header button{background:#fe2c55;color:#fff;border:none;padding:7px 12px;border-
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;z-index:300;align-items:flex-end;justify-content:center}
 .modal.open{display:flex}
 .sheet{background:#fff;color:#111;width:100%;max-width:500px;max-height:82vh;border-radius:20px 20px 0 0;overflow:hidden;display:flex;flex-direction:column}
-.sheetHead{padding:14px;text-align:center;font-weight:800;border-bottom:1px solid #eee;position:relative}
+.sheetHead{padding:14px 40px 14px 14px;text-align:center;font-weight:800;border-bottom:1px solid #eee;position:relative}
 .sheetHead span{position:absolute;right:14px;top:12px;cursor:pointer;font-size:20px}
 .sheetBody{padding:14px;overflow-y:auto;flex:1}
 .comment{display:flex;gap:10px;margin-bottom:12px}
 .avatar{width:38px;height:38px;border-radius:50%;background:#fe2c55;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0}
-.inputRow{display:flex;gap:6px;padding:10px;border-top:1px solid #eee}
+.inputRow{display:flex;gap:6px;padding:10px;border-top:1px solid #eee;background:#fff}
 .inputRow input{flex:1;padding:11px;border:1px solid #ddd;border-radius:20px;outline:none;min-width:0}
-.inputRow button{background:#fe2c55;color:#fff;border:none;padding:0 14px;border-radius:20px;font-weight:700}
+.inputRow button{background:#fe2c55;color:#fff;border:none;padding:0 14px;border-radius:20px;font-weight:700;min-width:80px}
 .publish,.profile,.infoPage{position:fixed;inset:0;background:#fff;color:#111;display:none;z-index:400;overflow-y:auto;padding:18px;padding-bottom:80px}
 .publish.open,.profile.open,.infoPage.open{display:block}
 .publish input,.profile input{width:100%;padding:13px;border:1px solid #ddd;border-radius:12px;margin-bottom:12px;font-size:15px}
@@ -97,6 +97,9 @@ header button{background:#fe2c55;color:#fff;border:none;padding:7px 12px;border-
 @keyframes pulse{0%{transform:translateX(-50%) scale(1)}50%{transform:translateX(-50%) scale(1.05)}100%{transform:translateX(-50%) scale(1)}}
 .newComment{animation:pop .4s ease}
 @keyframes pop{0%{opacity:0;transform:translateY(10px)}100%{opacity:1;transform:translateY(0)}}
+#fvGlobalBtn{position:fixed;bottom:75px;left:12px;z-index:250;background:#fe2c55;color:#fff;padding:10px 14px;border-radius:20px;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 4px 15px rgba(0,0,0,.5)}
+body.commentsOpen #fvGlobalBtn{display:none}
+.newBadge{background:#fe2c55;color:#fff;font-size:10px;padding:3px 7px;border-radius:10px;font-weight:900;margin-left:6px}
 </style>
 </head>
 <body>
@@ -113,7 +116,7 @@ header button{background:#fe2c55;color:#fff;border:none;padding:7px 12px;border-
 <div onclick="openPublish()" style="font-size:34px">➕</div>
 <div onclick="openProfile()">👤<small id="myChannelLabel">Moi</small></div>
 </div>
-<div class="modal" id="commentModal"><div class="sheet"><div class="sheetHead">💬 Commentaires <span id="liveDot" style="color:#00e676;font-size:12px">● EN DIRECT</span> <span onclick="closeModal('commentModal')">✕</span></div><div class="sheetBody" id="commentList"></div><div class="inputRow"><input id="commentName" placeholder="Ton nom"><input id="commentText" placeholder="Commentaire..."><button onclick="addComment()">Envoyer</button></div></div></div>
+<div class="modal" id="commentModal"><div class="sheet"><div class="sheetHead"><span id="commentTitle">💬 Commentaires</span> <span style="color:#00e676;font-size:12px;position:static">● EN DIRECT</span> <span onclick="closeModal('commentModal')">✕</span></div><div class="sheetBody" id="commentList"></div><div class="inputRow"><input id="commentName" placeholder="Ton nom"><input id="commentText" placeholder="Commentaire..."><button type="button" id="sendCommentBtn">Envoyer</button></div></div></div>
 <div class="publish" id="publishPage">
 <h2>📤 Publier dans FREDDY-V</h2><p style="color:#666;margin:8px 0 14px">Ta vidéo commence à <b>0 vues • 0 likes • 0 commentaires • 0 partages</b> pour tout le monde. Chaque vraie personne qui regarde fait +1 !</p>
 <input id="pubTitle" placeholder="Titre de ta vidéo... Ex: La foi en Jésus-Christ">
@@ -212,19 +215,45 @@ header button{background:#fe2c55;color:#fff;border:none;padding:7px 12px;border-
 const API_URL="https://script.google.com/macros/s/AKfycbxPhYOEpAVmi0VcwkIhZ9wiMCmykD6qgmVvvfoEPOeeVnzm3ZV-4JFt6EMHHhlKsRDwMw/exec";
 const GA_ID="G-8SJX6NZFX9";
 const GA_PROPERTY="freddy-chat-d7685";
-function fvVideoTime(v, idx){
+// === TRI CORRIGE : NOUVELLE VIDEO EN HAUT, ANCIENNE EN BAS ===
+// On donne à chaque vidéo une vraie date de tri _sortTime.
+// - Si elle a une date, on utilise la date.
+// - Si elle n'a pas de date (Google Sheet vide), on utilise son ordre dans le Sheet : la dernière ligne = la plus récente, donc elle reste en haut, pas en bas en 1970.
+// - Si c'est une vidéo local- (publiée à l'instant), on utilise son timestamp local- qui est Date.now(), donc elle est tout en haut.
+function fvVideoTime(v, idx, total){
   if(!v) return 0;
-  if(v.id && String(v.id).indexOf('local-')===0){ var t=parseInt(String(v.id).replace('local-','')); if(t) return t; }
-  if(v.date){ var d=Date.parse(v.date); if(d) return d; }
-  if(v.createdAt){ var d2=Date.parse(v.createdAt); if(d2) return d2; }
-  if(v.created){ var d3=Date.parse(v.created); if(d3) return d3; }
-  if(v.timestamp){ var n=Number(v.timestamp); if(n) return n; }
-  return 1000000 + (idx||0);
+  if(v._sortTime) return v._sortTime;
+  if(v.id && String(v.id).indexOf('local-')===0){ var t=parseInt(String(v.id).replace('local-','')); if(t && t>1000000000000) return t; if(t) return Date.now(); }
+  var candidates=[v.date, v.createdAt, v.created, v.timestamp, v.publishedAt];
+  for(var i=0;i<candidates.length;i++){
+    if(!candidates[i]) continue;
+    var d=Date.parse(candidates[i]);
+    if(d && !isNaN(d)) return d;
+    var n=Number(candidates[i]);
+    if(n && n>1000000000000) return n;
+    if(n && n>1000000000) return n*1000;
+  }
+  // PAS DE DATE : on ne met plus 1970. On met : maintenant - (total - idx) secondes.
+  // Ex : Sheet avec 10 vidéos, la 10ème (la plus nouvelle) aura le plus grand temps, donc en haut.
+  var tot = total || 100;
+  var pos = (idx||0);
+  return Date.now() - ((tot - pos) * 1000) - 86400000; // -1 jour pour rester sous les vidéos datées d'aujourd'hui, mais dans l'ordre du Sheet
 }
 function fvSortNewestFirst(arr){
   if(!arr||!arr.length) return arr;
-  var withIdx = arr.map(function(v,i){ return {v:v, t:fvVideoTime(v, i)}; });
-  withIdx.sort(function(a,b){ return b.t - a.t; });
+  var total=arr.length;
+  var withIdx = arr.map(function(v,i){
+    // On fige _sortTime une fois, pour que le tri ne change pas à chaque render
+    if(!v._sortTime) v._sortTime=fvVideoTime(v, i, total);
+    // Une vidéo publiée à l'instant (local-) doit toujours être la plus récente
+    if(v.id && String(v.id).indexOf('local-')===0){
+      var lt=parseInt(String(v.id).replace('local-',''));
+      if(lt && lt>1000000000000) v._sortTime=Math.max(v._sortTime, lt);
+    }
+    return {v:v, t:v._sortTime, idx:i};
+  });
+  // Plus récent d'abord. Si même date, la dernière publiée d'abord.
+  withIdx.sort(function(a,b){ if(b.t!==a.t) return b.t - a.t; return b.idx - a.idx; });
   var out = withIdx.map(function(x){ return x.v; });
   arr.length=0; out.forEach(function(v){ arr.push(v); });
   return arr;
@@ -234,6 +263,16 @@ function normalizeChannel(nom){
   let n = nom.toString().trim().toLowerCase().replace(/[\s\-_]/g,"");
   if(n==="freddyvmondial"||n==="freddyv"||n==="freddy"||n==="freddyvmodial"||n==="freddyvmondeal"||n==="freddyvmondiale") return "Freddy V";
   return nom.toString().trim();
+}
+function fvFindVideo(id){
+  if(id===null||id===undefined) return null;
+  let s=String(id);
+  let v=(window.videos||[]).find(function(x){ return String(x.id)===s; });
+  if(v) return v;
+  v=(window.filtered||[]).find(function(x){ return String(x.id)===s; });
+  if(v) return v;
+  if(window.videos && window.videos.length) return window.videos[0];
+  return null;
 }
 let videos=[];let filtered=[];let currentId=null;let currentSearch='';
 let deviceId=localStorage.getItem('freddyv_device')||('dev_'+Math.random().toString(36).slice(2,9));localStorage.setItem('freddyv_device',deviceId);
@@ -358,12 +397,17 @@ async function loadVideos(){
    if(serverLikes>0){ local.likes=serverLikes; }
    if(serverShares>0){ local.shares=serverShares; }
    if(serverComments.length>0){ savedComments[keyOf(tmp)]=serverComments; }
-   return{id:tmp.id,title:v.title||v.Title||'Vidéo FREDDY-V',desc:v.desc||v.Desc||'',author:normalizeChannel(v.author||v.Author||'Freddy V'),source:(v.source||v.Source||'youtube').toLowerCase(),link:tmp.link,likes:finalLikes,views:finalViews,shares:finalShares,comments:finalComments,saved:!!mySaved[keyOf(tmp)],date:v.date||v.createdAt||v.created||v.timestamp||'',_sheetIdx:i}}).filter(v=>v.link);
- let b=JSON.parse(localStorage.getItem('freddyv_local_backup')||'[]');b.forEach(x=>{if(!videos.find(v=>v.link===x.link)){let c=getCounts(x);x.author=normalizeChannel(x.author);x.views=c.views;x.likes=c.likes;x.shares=c.shares||0;x.comments=getSavedComments(x);videos.unshift(x);}});
- if(videos.length===0)videos=[{id:'old-1',title:'La séparation',desc:'Mon partage.',author:'Freddy V',source:'youtube',link:'https://youtube.com/shorts/2vbWaxYFW4I',likes:0,views:0,shares:0,comments:[],saved:false}];
+   let rawDate=v.date||v.createdAt||v.created||v.timestamp||v.publishedAt||'';
+   let obj={id:tmp.id,title:v.title||v.Title||'Vidéo FREDDY-V',desc:v.desc||v.Desc||'',author:normalizeChannel(v.author||v.Author||'Freddy V'),source:(v.source||v.Source||'youtube').toLowerCase(),link:tmp.link,likes:finalLikes,views:finalViews,shares:finalShares,comments:finalComments,saved:!!mySaved[keyOf(tmp)],date:rawDate,_sheetIdx:i};
+   // On fige la date de tri tout de suite
+   obj._sortTime=fvVideoTime(obj, i, list.length);
+   return obj;
+ }).filter(v=>v.link);
+ let b=JSON.parse(localStorage.getItem('freddyv_local_backup')||'[]');b.forEach(x=>{if(!videos.find(v=>v.link===x.link)){let c=getCounts(x);x.author=normalizeChannel(x.author);x.views=c.views;x.likes=c.likes;x.shares=c.shares||0;x.comments=getSavedComments(x);if(!x.date) x.date=new Date().toISOString(); if(!x._sortTime) x._sortTime=Date.now(); videos.unshift(x);}});
+ if(videos.length===0)videos=[{id:'old-1',title:'La séparation',desc:'Mon partage.',author:'Freddy V',source:'youtube',link:'https://youtube.com/shorts/2vbWaxYFW4I',likes:0,views:0,shares:0,comments:[],saved:false,date:new Date().toISOString(),_sortTime:Date.now()}];
  fvSortNewestFirst(videos);
  saveCounts();saveAllComments();saveGlobalVisitors();
-}catch(e){let b=JSON.parse(localStorage.getItem('freddyv_local_backup')||'[]');videos=b.length?b:[{id:'old-1',title:'La séparation',desc:'Mon partage.',author:'Freddy V',source:'youtube',link:'https://youtube.com/shorts/2vbWaxYFW4I',likes:0,views:0,shares:0,comments:[],saved:false}];videos.forEach(v=>{v.author=normalizeChannel(v.author);let c=getCounts(v);v.views=c.views;v.likes=c.likes;v.shares=c.shares||0;v.comments=getSavedComments(v);}); fvSortNewestFirst(videos);}
+}catch(e){let b=JSON.parse(localStorage.getItem('freddyv_local_backup')||'[]');videos=b.length?b:[{id:'old-1',title:'La séparation',desc:'Mon partage.',author:'Freddy V',source:'youtube',link:'https://youtube.com/shorts/2vbWaxYFW4I',likes:0,views:0,shares:0,comments:[],saved:false,date:new Date().toISOString(),_sortTime:Date.now()}];videos.forEach(v=>{v.author=normalizeChannel(v.author);let c=getCounts(v);v.views=c.views;v.likes=c.likes;v.shares=c.shares||0;v.comments=getSavedComments(v); if(!v._sortTime) v._sortTime=fvVideoTime(v,0,10);}); fvSortNewestFirst(videos);}
  filtered=videos;document.getElementById('loading').style.display='none';var ml=document.getElementById('myChannelLabel'); if(ml) ml.innerText=myChannel.slice(0,6);buildTags();render();updatePublishStats();
  if(!soundOn)document.getElementById('tapSound').style.display='block';
  setInterval(refreshCounts,5000);
@@ -373,10 +417,19 @@ async function refreshCounts(){
  let changed=false;
  if(d.totalVisitors!==undefined && Number(d.totalVisitors)>Number(visitorData.total)){visitorData.total=Number(d.totalVisitors);changed=true;}
  if(d.todayVisitors!==undefined && Number(d.todayVisitors)>getTodayVisitors()){if(!visitorData.byDay)visitorData.byDay={};visitorData.byDay[todayStr()]=Number(d.todayVisitors);changed=true;}
- // AUTO : nouveaux commentaires par vidéo, comme TikTok
  let mapByLink={};
  list.forEach(sv=>{ let lk=(sv.link||sv.Link||sv.url||'').toString().trim(); if(lk) mapByLink[lk]=sv; });
  if(d.comments_by_link&&Array.isArray(d.comments_by_link)){ d.comments_by_link.forEach(function(c){ var lk=Array.isArray(c)?c[1]:c.link; var nm=Array.isArray(c)?(c[3]||c[2]):c.name; var tx=Array.isArray(c)?(c[4]||c[3]):c.text; if(!tx||!lk) return; if(!mapByLink[lk]) mapByLink[lk]={link:lk,comments:[]}; if(!mapByLink[lk].comments) mapByLink[lk].comments=[]; if(!mapByLink[lk].comments.find(function(e){return e.name===nm&&e.text===tx;})) mapByLink[lk].comments.push({name:nm||'Fan',text:tx}); }); }
+ // NOUVELLE VIDEO ARRIVEE SUR LE SERVEUR ? On l'ajoute en haut, pas en bas
+ list.forEach(function(sv, si){
+   let lk=(sv.link||sv.Link||sv.url||'').toString().trim();
+   if(lk && !videos.find(function(x){return x.link.trim()===lk;})){
+     let nd=sv.date||sv.createdAt||sv.created||sv.timestamp||new Date().toISOString();
+     let nv={id:sv.id||sv.ID||('sheet-'+si),title:sv.title||sv.Title||'Vidéo FREDDY-V',desc:sv.desc||sv.Desc||'',author:normalizeChannel(sv.author||sv.Author||'Freddy V'),source:(sv.source||sv.Source||'youtube').toLowerCase(),link:lk,likes:Number(sv.likes)||0,views:Number(sv.views)||0,shares:Number(sv.shares)||0,comments:Array.isArray(sv.comments)?sv.comments:[],saved:false,date:nd,_sheetIdx:si};
+     nv._sortTime=fvVideoTime(nv, si, list.length);
+     videos.push(nv); changed=true;
+   }
+ });
  videos.forEach(v=>{
    let sv=mapByLink[v.link.trim()];
    if(sv){
@@ -384,20 +437,23 @@ async function refreshCounts(){
      if(svViews>v.views){v.views=svViews;changed=true;}
      if(svLikes>v.likes){v.likes=svLikes;changed=true;}
      if(svShares>(v.shares||0)){v.shares=svShares;changed=true;}
+     // Si le serveur a enfin une vraie date pour cette vidéo, on met à jour son tri pour qu'elle remonte
+     let sd=sv.date||sv.createdAt||sv.created||sv.timestamp;
+     if(sd && !v._serverDateApplied){
+       let t=Date.parse(sd);
+       if(t && !isNaN(t) && Math.abs(t-(v._sortTime||0))>60000){ v._sortTime=t; v.date=sd; v._serverDateApplied=true; changed=true; }
+     }
      if(Array.isArray(sv.comments) && sv.comments.length>v.comments.length){
-       // On ne garde que les commentaires de CETTE vidéo
        let merged=[]; let seenC={};
        (v.comments.concat(sv.comments)).forEach(function(c){ if(!c||!c.text) return; let k=(c.name||'')+'|'+c.text; if(!seenC[k]){seenC[k]=1;merged.push(c);} });
        v.comments=merged; changed=true;
-       // Si la fenêtre de commentaires de CETTE vidéo est ouverte, on l'actualise tout seul
-       if(window.currentId===v.id && document.getElementById('commentModal') && document.getElementById('commentModal').classList.contains('open')){
+       if(String(window.currentId)===String(v.id) && document.getElementById('commentModal') && document.getElementById('commentModal').classList.contains('open')){
          if(typeof window.fvShowFor==='function') window.fvShowFor(v);
-         else if(typeof window.openCommentsSilent==='function') window.openCommentsSilent(v.id);
        }
      }
    }
  });
- if(changed){saveGlobalVisitors(); if(typeof window.fvRender==='function' && document.getElementById('fvGlobalBox') && document.getElementById('fvGlobalBox').style.display==='flex'){ window.fvLoad && window.fvLoad(); } render();updatePublishStats();}
+ if(changed){saveGlobalVisitors(); fvSortNewestFirst(videos); fvSortNewestFirst(filtered); render();updatePublishStats();}
  }catch(e){}
 }
 function buildTags(){let t=document.getElementById('searchTags'); if(t) t.innerHTML='';}
@@ -410,9 +466,9 @@ function getSubsCount(author){let c=0;if(mySubs[author])c++;if(author===myChanne
 function render(){fvSortNewestFirst(filtered);const feed=document.getElementById('feed');feed.innerHTML='';
  if(currentSearch)feed.innerHTML=`<div style="position:absolute;top:92px;left:10px;right:10px;z-index:50;padding:10px 14px;background:#111;border-radius:12px;font-size:13px">🔍 Résultats pour <b>"${currentSearch}"</b> : <b>${filtered.length} vidéo(s)</b> <span onclick="clearSearch()" style="color:#fe2c55;cursor:pointer;font-weight:800;margin-left:8px">✕ Effacer</span></div>`;
  if(filtered.length===0){feed.innerHTML+=`<div class="noResult"><div style="font-size:50px">😢</div><h3>Aucune vidéo pour "${currentSearch}"</h3><p>Essaie un autre mot</p><button onclick="clearSearch()">Voir toutes les vidéos</button></div>`;return;}
- filtered.forEach((v,idx)=>{let liked=!!myLikes[keyOf(v)];let isSub=!!mySubs[v.author];let isMe=v.author===myChannel;const div=document.createElement('div');div.className='short';div.dataset.vid=v.id;div.dataset.link=v.link;
+ filtered.forEach((v,idx)=>{let liked=!!myLikes[keyOf(v)];let isSub=!!mySubs[v.author];let isMe=v.author===myChannel;let isNew=(Date.now()-(v._sortTime||0))<3600000;const div=document.createElement('div');div.className='short';div.dataset.vid=v.id;div.dataset.link=v.link;
  div.innerHTML=`
- <div class="topStats"><span>👁️ ${fmt(v.views)} vues</span><span>💬 ${v.comments.length} commentaires</span><span>❤️ ${fmt(v.likes)} likes</span><span>↗️ ${fmt(v.shares||0)} partages</span><span>${v.source.toUpperCase()}</span></div>
+ <div class="topStats"><span>👁️ ${fmt(v.views)} vues</span><span>💬 ${v.comments.length} commentaires</span><span>❤️ ${fmt(v.likes)} likes</span><span>↗️ ${fmt(v.shares||0)} partages</span><span>${v.source.toUpperCase()}</span>${isNew?'<span style="background:#fe2c55;border:none">🆕 NOUVELLE</span>':''}</div>
  <button class="soundBtn ${soundOn?'':'off'}" onclick="toggleSound(event)">${soundOn?'🔊 SON ON':'🔇 SON OFF'}</button>
  <div class="bigHeart" id="heart-${v.id}">❤️</div><div class="playBtn" id="play-${v.id}">▶️</div>
  <iframe id="frame-${v.id}" src="${getEmbed(v,idx===0)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen playsinline></iframe>
@@ -420,7 +476,7 @@ function render(){fvSortNewestFirst(filtered);const feed=document.getElementById
  <div class="left">
   <div class="authorRow"><img src="https://i.pravatar.cc/100?u=${encodeURIComponent(v.author)}"><b>@${v.author}</b>${isMe?'':`<button class="subBtn ${isSub?'subbed':''}" onclick="toggleSub('${v.author}',event)">${isSub?'✅ Abonné':'S\'abonner'}</button>`}</div>
   <small>${fmt(getSubsCount(v.author))} abonnés</small>
-  <p>${v.title}</p><p style="opacity:.8">🎵 Son original - ${v.author}</p>
+  <p>${v.title} ${isNew?'<span class="newBadge">🆕 NOUVELLE</span>':''}</p><p style="opacity:.8">🎵 Son original - ${v.author}</p>
  </div>
  <div class="right">
   <div class="action" onclick="like('${v.id}',event)"><div class="circle ${liked?'liked':''}">${liked?'❤️':'🤍'}</div><small>${fmt(v.likes)}</small></div>
@@ -435,13 +491,13 @@ function render(){fvSortNewestFirst(filtered);const feed=document.getElementById
  div.ondblclick=()=>like(v.id);feed.appendChild(div);});
  setTimeout(setupAutoPlay,100);
 }
-function downloadVideo(id){let v=videos.find(x=>x.id===id); if(!v) return; let a=document.createElement('a'); a.href=v.link; a.target='_blank'; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove(); alert('⬇️ Ouverture de la vidéo pour télécharger / partager !');}
+function downloadVideo(id){let v=fvFindVideo(id); if(!v) return; let a=document.createElement('a'); a.href=v.link; a.target='_blank'; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove(); alert('⬇️ Ouverture de la vidéo pour télécharger / partager !');}
 function toggleSub(author,e){if(e)e.stopPropagation();author=normalizeChannel(author);if(author===myChannel)return;if(mySubs[author]){delete mySubs[author];alert('❌ Désabonné de @'+author);}else{mySubs[author]=1;alert('✅ Tu es abonné à @'+author+' !');trackEvent('subscribe',{channel:author});}localStorage.setItem('freddyv_subs',JSON.stringify(mySubs));render();}
 function enableSound(){soundOn=true;localStorage.setItem('freddyv_sound','1');document.getElementById('tapSound').style.display='none';document.querySelectorAll('iframe').forEach(f=>{let src=f.src;if(src.includes('mute=1')){f.src=src.replace('mute=1','mute=0');}try{f.contentWindow.postMessage('{"event":"command","func":"unMute","args":""}','*');f.contentWindow.postMessage('{"event":"command","func":"playVideo","args":""}','*');}catch(e){}});document.querySelectorAll('.soundBtn').forEach(b=>{b.innerText='🔊 SON ON';b.classList.remove('off');});}
 function toggleSound(e){e.stopPropagation();if(!soundOn)enableSound();else{soundOn=false;localStorage.setItem('freddyv_sound','0');document.querySelectorAll('iframe').forEach(f=>{try{f.contentWindow.postMessage('{"event":"command","func":"mute","args":""}','*');}catch(e){}});document.querySelectorAll('.soundBtn').forEach(b=>{b.innerText='🔇 SON OFF';b.classList.add('off');});document.getElementById('tapSound').style.display='block';}}
 document.addEventListener('touchstart',function(){if(!soundOn)enableSound();},{once:true});
 document.addEventListener('click',function(){if(!soundOn)enableSound();},{once:true});
-function setupAutoPlay(){if(observer)observer.disconnect();observer=new IntersectionObserver(entries=>{entries.forEach(entry=>{let vid=entry.target.dataset.vid;let link=entry.target.dataset.link;let frame=document.getElementById('frame-'+vid);if(!frame)return;let v=videos.find(x=>x.id===vid);if(!v)v=videos.find(x=>x.link===link);if(!v)return;if(entry.isIntersecting){
+function setupAutoPlay(){if(observer)observer.disconnect();observer=new IntersectionObserver(entries=>{entries.forEach(entry=>{let vid=entry.target.dataset.vid;let link=entry.target.dataset.link;let frame=document.getElementById('frame-'+vid);if(!frame)return;let v=fvFindVideo(vid);if(!v)v=videos.find(x=>x.link===link);if(!v)return;if(entry.isIntersecting){
 if(viewTimers[vid])clearTimeout(viewTimers[vid]);
 viewTimers[vid]=setTimeout(()=>{
   let dailyKey = deviceId + '_' + link + '_' + todayStr();
@@ -459,15 +515,15 @@ else{if(!frame.src.includes('autoplay=1'))frame.src=getEmbed(v,true);}
 let pb=document.getElementById('play-'+vid);if(pb)pb.classList.remove('show');frame.dataset.paused='0';}else{
 if(viewTimers[vid]){clearTimeout(viewTimers[vid]);viewTimers[vid]=null;}
 try{frame.contentWindow.postMessage('{"event":"command","func":"pauseVideo","args":""}','*');}catch(e){}}});},{threshold:0.7});document.querySelectorAll('.short').forEach(el=>observer.observe(el));}
-function togglePlay(vid){let f=document.getElementById('frame-'+vid);let v=videos.find(x=>x.id===vid);let pb=document.getElementById('play-'+vid);if(!f)return;if(f.dataset.paused==='1'){f.dataset.paused='0';f.src=getEmbed(v,true);if(pb)pb.classList.remove('show');}else{f.dataset.paused='1';try{f.contentWindow.postMessage('{"event":"command","func":"pauseVideo","args":""}','*');}catch(e){}if(pb)pb.classList.add('show');}}
-function like(id,e){if(e)e.stopPropagation();let v=videos.find(x=>x.id===id);let c=getCounts(v);let k=keyOf(v);if(!myLikes[k]){myLikes[k]=1;v.likes++;c.likes=v.likes;trackEvent('like_video',{video_title:v.title});}else{delete myLikes[k];v.likes=Math.max(0,v.likes-1);c.likes=v.likes;}saveCounts();localStorage.setItem('freddyv_my_likes',JSON.stringify(myLikes));let heart=document.getElementById('heart-'+id);if(heart){heart.classList.add('show');setTimeout(()=>heart.classList.remove('show'),700);}fetch(API_URL+'?action=like&deviceId='+encodeURIComponent(deviceId)+'&videoId='+encodeURIComponent(id)+'&link='+encodeURIComponent(v.link)).catch(()=>{});render();updatePublishStats();}
-function saveVideo(id){let v=videos.find(x=>x.id===id);v.saved=!v.saved;if(v.saved)mySaved[keyOf(v)]=1;else delete mySaved[keyOf(v)];localStorage.setItem('freddyv_my_saved',JSON.stringify(mySaved));alert(v.saved?'✅ Enregistré !':'❌ Retiré');render();}
-function shareVideo(id){let v=videos.find(x=>x.id===id);v.shares=(Number(v.shares)||0)+1;let c=getCounts(v);c.shares=v.shares;saveCounts();trackEvent('share_video',{video_title:v.title});let text=`Regarde @${v.author} sur FREDDY-V : ${v.title} - ${v.link}`;fetch(API_URL+'?action=share&deviceId='+encodeURIComponent(deviceId)+'&videoId='+encodeURIComponent(id)+'&link='+encodeURIComponent(v.link)).catch(()=>{});if(navigator.share)navigator.share({title:'FREDDY-V',text,url:v.link}).catch(()=>{});else{navigator.clipboard.writeText(text);alert('✅ Lien copié ! Partage compté : '+v.shares);}render();updatePublishStats();}
-function openComments(id){currentId=id;let v=videos.find(x=>x.id===id);let list=document.getElementById('commentList');list.innerHTML=v.comments.length?v.comments.map(c=>`<div class="comment"><div class="avatar">${(c.name||'F')[0].toUpperCase()}</div><div><b>${c.name||'Fan'}</b><br>${c.text||''}</div></div>`).join(''):'<p style="text-align:center;color:#888">Aucun commentaire. Sois le premier ! (0 commentaire)</p>';document.getElementById('commentModal').classList.add('open');}
-function addComment(){let name=document.getElementById('commentName').value.trim()||myChannel;let text=document.getElementById('commentText').value.trim();if(!text)return;let v=videos.find(x=>x.id===currentId);v.comments.push({name,text});let k=keyOf(v);savedComments[k]=v.comments;saveAllComments();trackEvent('comment_video',{video_title:v.title});document.getElementById('commentText').value='';openComments(currentId);fetch(API_URL,{method:'POST',body:JSON.stringify({action:'comment',videoId:currentId,link:v.link,name,text})}).catch(()=>{});render();updatePublishStats();}
+function togglePlay(vid){let f=document.getElementById('frame-'+vid);let v=fvFindVideo(vid);let pb=document.getElementById('play-'+vid);if(!f)return;if(f.dataset.paused==='1'){f.dataset.paused='0';f.src=getEmbed(v,true);if(pb)pb.classList.remove('show');}else{f.dataset.paused='1';try{f.contentWindow.postMessage('{"event":"command","func":"pauseVideo","args":""}','*');}catch(e){}if(pb)pb.classList.add('show');}}
+function like(id,e){if(e)e.stopPropagation();let v=fvFindVideo(id);let c=getCounts(v);let k=keyOf(v);if(!myLikes[k]){myLikes[k]=1;v.likes++;c.likes=v.likes;trackEvent('like_video',{video_title:v.title});}else{delete myLikes[k];v.likes=Math.max(0,v.likes-1);c.likes=v.likes;}saveCounts();localStorage.setItem('freddyv_my_likes',JSON.stringify(myLikes));let heart=document.getElementById('heart-'+id);if(heart){heart.classList.add('show');setTimeout(()=>heart.classList.remove('show'),700);}fetch(API_URL+'?action=like&deviceId='+encodeURIComponent(deviceId)+'&videoId='+encodeURIComponent(id)+'&link='+encodeURIComponent(v.link)).catch(()=>{});render();updatePublishStats();}
+function saveVideo(id){let v=fvFindVideo(id);v.saved=!v.saved;if(v.saved)mySaved[keyOf(v)]=1;else delete mySaved[keyOf(v)];localStorage.setItem('freddyv_my_saved',JSON.stringify(mySaved));alert(v.saved?'✅ Enregistré !':'❌ Retiré');render();}
+function shareVideo(id){let v=fvFindVideo(id);v.shares=(Number(v.shares)||0)+1;let c=getCounts(v);c.shares=v.shares;saveCounts();trackEvent('share_video',{video_title:v.title});let text=`Regarde @${v.author} sur FREDDY-V : ${v.title} - ${v.link}`;fetch(API_URL+'?action=share&deviceId='+encodeURIComponent(deviceId)+'&videoId='+encodeURIComponent(id)+'&link='+encodeURIComponent(v.link)).catch(()=>{});if(navigator.share)navigator.share({title:'FREDDY-V',text,url:v.link}).catch(()=>{});else{navigator.clipboard.writeText(text);alert('✅ Lien copié ! Partage compté : '+v.shares);}render();updatePublishStats();}
+function openComments(id){currentId=id;let v=fvFindVideo(id);let list=document.getElementById('commentList');list.innerHTML=v.comments.length?v.comments.map(c=>`<div class="comment"><div class="avatar">${(c.name||'F')[0].toUpperCase()}</div><div><b>${c.name||'Fan'}</b><br>${c.text||''}</div></div>`).join(''):'<p style="text-align:center;color:#888">Aucun commentaire. Sois le premier ! (0 commentaire)</p>';document.getElementById('commentModal').classList.add('open');document.body.classList.add('commentsOpen');}
+function addComment(){let name=document.getElementById('commentName').value.trim()||myChannel;let text=document.getElementById('commentText').value.trim();if(!text)return;let v=fvFindVideo(currentId);v.comments.push({name,text});let k=keyOf(v);savedComments[k]=v.comments;saveAllComments();trackEvent('comment_video',{video_title:v.title});document.getElementById('commentText').value='';openComments(currentId);fetch(API_URL,{method:'POST',body:JSON.stringify({action:'comment',videoId:currentId,link:v.link,name,text})}).catch(()=>{});render();updatePublishStats();}
 function openRemix(id){alert('🔁 Remix : Duo / Collage / Utiliser ce son !');}
-function deleteVideo(id,e){if(e)e.stopPropagation();let v=videos.find(x=>x.id===id);if(!v)return;if(!confirm('🗑️ Supprimer cette vidéo ?\n\n"'+v.title+'"\n\nCette action est définitive.'))return;let link=v.link;videos=videos.filter(x=>x.id!==id);filtered=filtered.filter(x=>x.id!==id);let b=JSON.parse(localStorage.getItem('freddyv_local_backup')||'[]');b=b.filter(x=>x.id!==id && x.link!==link);localStorage.setItem('freddyv_local_backup',JSON.stringify(b));let k=keyOf(v);delete realCounts[k];delete savedComments[k];delete myLikes[k];delete mySaved[k];saveCounts();saveAllComments();localStorage.setItem('freddyv_my_likes',JSON.stringify(myLikes));localStorage.setItem('freddyv_my_saved',JSON.stringify(mySaved));try{fetch(API_URL,{method:'POST',body:JSON.stringify({action:'delete',videoId:id,link:link})}).catch(()=>{});}catch(e2){}trackEvent('delete_video',{video_title:v.title});render();updatePublishStats();alert('✅ Vidéo supprimée !');}
-function closeModal(id){document.getElementById(id).classList.remove('open');}
+function deleteVideo(id,e){if(e)e.stopPropagation();let v=fvFindVideo(id);if(!v)return;if(!confirm('🗑️ Supprimer cette vidéo ?\n\n"'+v.title+'"\n\nCette action est définitive.'))return;let link=v.link;videos=videos.filter(x=>String(x.id)!==String(id));filtered=filtered.filter(x=>String(x.id)!==String(id));let b=JSON.parse(localStorage.getItem('freddyv_local_backup')||'[]');b=b.filter(x=>String(x.id)!==String(id) && x.link!==link);localStorage.setItem('freddyv_local_backup',JSON.stringify(b));let k=keyOf(v);delete realCounts[k];delete savedComments[k];delete myLikes[k];delete mySaved[k];saveCounts();saveAllComments();localStorage.setItem('freddyv_my_likes',JSON.stringify(myLikes));localStorage.setItem('freddyv_my_saved',JSON.stringify(mySaved));try{fetch(API_URL,{method:'POST',body:JSON.stringify({action:'delete',videoId:id,link:link})}).catch(()=>{});}catch(e2){}trackEvent('delete_video',{video_title:v.title});render();updatePublishStats();alert('✅ Vidéo supprimée !');}
+function closeModal(id){document.getElementById(id).classList.remove('open');document.body.classList.remove('commentsOpen');}
 function openPublish(){document.getElementById('pubAuthor').value=myChannel;updatePublishStats();refreshGlobalVisitors(false);trackEvent('open_publish',{});document.getElementById('publishPage').classList.add('open');}
 function closePublish(){document.getElementById('publishPage').classList.remove('open');}
 function showFeed(){document.getElementById('profilePage').classList.remove('open');document.getElementById('publishPage').classList.remove('open');closeInfo();window.scrollTo(0,0);}
@@ -479,11 +535,27 @@ function openProfile(){let myVideos=videos.filter(v=>v.author===myChannel);docum
 function searchChannel(name){closeProfile();document.getElementById('searchInput').value=name;doSearch(name);window.scrollTo(0,0);}
 function closeProfile(){document.getElementById('profilePage').classList.remove('open');}
 function saveChannel(){let n=normalizeChannel(document.getElementById('channelNameInput').value.trim());if(!n)return alert('Mets le nom de ta chaîne !');myChannel=n;localStorage.setItem('freddyv_channel',n);document.getElementById('myChannelLabel').innerText=n.slice(0,6);alert('✅ Ta chaîne @'+n+' est créée !');openProfile();}
-async function publishVideo(){let title=document.getElementById('pubTitle').value.trim();let desc=document.getElementById('pubDesc').value.trim();let author=normalizeChannel(document.getElementById('pubAuthor').value.trim()||myChannel);let link=document.getElementById('pubLink').value.trim();if(!link||!title)return alert('Mets le titre et le lien !');myChannel=author;localStorage.setItem('freddyv_channel',author);let src='youtube';if(link.includes('tiktok'))src='tiktok';if(link.includes('facebook'))src='facebook';let nid='local-'+Date.now();let nv={id:nid,title,desc,author,source:src,link,likes:0,views:0,shares:0,comments:[],saved:false,date:new Date().toISOString()};realCounts[keyOf(nv)]={views:0,likes:0,shares:0};savedComments[keyOf(nv)]=[];saveCounts();saveAllComments();videos.unshift(nv);fvSortNewestFirst(videos);filtered=videos;let b=JSON.parse(localStorage.getItem('freddyv_local_backup')||'[]');b.unshift(nv);localStorage.setItem('freddyv_local_backup',JSON.stringify(b));trackEvent('publish_video',{video_title:title,video_author:author});try{await fetch(API_URL,{method:'POST',body:JSON.stringify({action:'add',title,desc,author,link,source:src,date:nv.date})});}catch(e){}closePublish();clearSearch();render();updatePublishStats();alert('✅ Publié ! Commence à 0 vues • 0 likes • 0 commentaires • 0 partages !');}
+async function publishVideo(){
+  let title=document.getElementById('pubTitle').value.trim();let desc=document.getElementById('pubDesc').value.trim();let author=normalizeChannel(document.getElementById('pubAuthor').value.trim()||myChannel);let link=document.getElementById('pubLink').value.trim();if(!link||!title)return alert('Mets le titre et le lien !');
+  myChannel=author;localStorage.setItem('freddyv_channel',author);
+  let src='youtube';if(link.includes('tiktok'))src='tiktok';if(link.includes('facebook'))src='facebook';
+  let now=Date.now(); let iso=new Date(now).toISOString();
+  let nid='local-'+now;
+  // NOUVELLE VIDEO : date = MAINTENANT, tri = MAINTENANT, donc elle reste en haut
+  let nv={id:nid,title,desc,author,source:src,link,likes:0,views:0,shares:0,comments:[],saved:false,date:iso,_sortTime:now,_sheetIdx:999999};
+  realCounts[keyOf(nv)]={views:0,likes:0,shares:0};savedComments[keyOf(nv)]=[];saveCounts();saveAllComments();
+  videos.unshift(nv); fvSortNewestFirst(videos); filtered=videos; fvSortNewestFirst(filtered);
+  let b=JSON.parse(localStorage.getItem('freddyv_local_backup')||'[]');b.unshift(nv);localStorage.setItem('freddyv_local_backup',JSON.stringify(b));
+  trackEvent('publish_video',{video_title:title,video_author:author});
+  try{await fetch(API_URL,{method:'POST',body:JSON.stringify({action:'add',title,desc,author,link,source:src,date:iso})});}catch(e){}
+  closePublish();clearSearch();render();updatePublishStats();
+  // On remonte tout en haut pour voir la nouvelle vidéo
+  setTimeout(function(){ let feed=document.getElementById('feed'); if(feed) feed.scrollTo({top:0,behavior:'smooth'}); window.scrollTo(0,0); },100);
+  alert('✅ Publié ! Ta vidéo est en haut, avec 🆕 NOUVELLE !');
+}
 loadVideos();
 </script>
-<!-- AUTOMATIQUE COMME TIKTOK / YOUTUBE -->
-<div id="fvGlobalBtn" onclick="document.getElementById('fvGlobalBox').style.display='flex';fvLoad();" style="position:fixed;bottom:75px;left:12px;z-index:999;background:#fe2c55;color:#fff;padding:10px 14px;border-radius:20px;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 4px 15px rgba(0,0,0,.5)">🌍 Tout le monde</div>
+<div id="fvGlobalBtn" onclick="document.getElementById('fvGlobalBox').style.display='flex';fvLoad();">🌍 Tout le monde</div>
 <div id="fvGlobalBox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:1000;align-items:flex-end;justify-content:center">
 <div style="background:#fff;color:#111;width:100%;max-width:500px;max-height:85vh;border-radius:20px 20px 0 0;overflow:hidden;display:flex;flex-direction:column">
 <div style="padding:14px;text-align:center;font-weight:800;border-bottom:1px solid #eee;position:relative">🌍 Tout le monde <span onclick="document.getElementById('fvGlobalBox').style.display='none'" style="position:absolute;right:14px;cursor:pointer">✕</span></div>
@@ -560,25 +632,23 @@ fvLoad();setInterval(fvLoad,5000);
 (function(){
   function fvClean(arr){var s={};var o=[];(arr||[]).forEach(function(c){if(!c)return;var n=(c.name||'Fan').toString().trim();var t=(c.text||'').toString().trim();if(!t)return;var k=n+'|'+t;if(s[k])return;s[k]=1;o.push({name:n,text:t});});return o;}
   function fvShowFor(v){
+    if(!v) return;
     var list=document.getElementById('commentList'); if(!list)return;
-    var head=document.querySelector('#commentModal .sheetHead'); if(head) head.childNodes[0].textContent='💬 Commentaires - '+v.title+' ';
-    // On garde la position de scroll, comme TikTok, pour ne pas sauter en haut
+    var titleEl=document.getElementById('commentTitle'); if(titleEl) titleEl.textContent='💬 Commentaires - '+v.title;
     var oldScroll=list.scrollTop; var wasAtBottom=(list.scrollHeight - list.scrollTop - list.clientHeight < 80);
     list.innerHTML=(v.comments&&v.comments.length)?v.comments.map(function(c){return '<div class="comment newComment"><div class="avatar">'+(c.name||'F')[0].toUpperCase()+'</div><div><b>'+c.name+'</b><br>'+c.text+'</div></div>';}).join(''):'<p style="text-align:center;color:#888">Aucun commentaire sur cette vidéo.<br>Sois le premier !</p>';
     if(wasAtBottom) list.scrollTop=list.scrollHeight; else list.scrollTop=oldScroll;
     document.getElementById('commentModal').classList.add('open');
+    document.body.classList.add('commentsOpen');
   }
   window.fvShowFor=fvShowFor;
-  window.openCommentsSilent=function(id){ var v=null; try{v=window.videos.find(function(x){return x.id===id;});}catch(e){} if(v) fvShowFor(v); };
-  var _origOpen=window.openComments;
-  // AUTO : quand la fenêtre est ouverte, on vérifie toutes les 3 sec s'il y a un nouveau commentaire
   let autoTimer=null;
   function startAuto(){
     if(autoTimer) clearInterval(autoTimer);
     autoTimer=setInterval(async function(){
       let modal=document.getElementById('commentModal');
       if(!modal||!modal.classList.contains('open')) return;
-      let v=null; try{v=window.videos.find(function(x){return x.id===window.currentId;});}catch(e){}
+      let v=null; try{ v=window.fvFindVideo(window.currentId); }catch(e){}
       if(!v) return;
       try{
         let r=await fetch(API_URL+'?t='+Date.now()); let d=await r.json();
@@ -594,10 +664,31 @@ fvLoad();setInterval(fvLoad,5000);
     },3000);
   }
   startAuto();
+  function fvDoSend(){
+    var nameEl=document.getElementById('commentName'); var textEl=document.getElementById('commentText');
+    var name=(nameEl?nameEl.value.trim():'')||window.myChannel||'Fan';
+    var text=textEl?textEl.value.trim():'';
+    if(!text){ alert('Écris d\'abord ton commentaire !'); return; }
+    var v=null; try{ v=window.fvFindVideo(window.currentId); }catch(e){}
+    if(!v){ alert('Ouvre d\'abord les commentaires de la vidéo !'); return; }
+    v.comments=fvClean((v.comments||[]).concat([{name:name,text:text}]));
+    try{ var k2=(v.link||v.id||'').trim(); var sc=JSON.parse(localStorage.getItem('freddyv_comments_v2')||'{}'); sc[k2]=v.comments; localStorage.setItem('freddyv_comments_v2',JSON.stringify(sc)); }catch(e){}
+    if(textEl) textEl.value='';
+    fvShowFor(v);
+    fetch(API_URL,{method:'POST',body:JSON.stringify({action:'comment',videoId:String(window.currentId),link:v.link,name:name,text:text})}).catch(function(){});
+    setTimeout(function(){ if(typeof fvLoad==='function') fvLoad(); },500);
+    try{ if(typeof window.render==='function') window.render(); }catch(e){}
+    try{ if(typeof window.updatePublishStats==='function') window.updatePublishStats(); }catch(e){}
+  }
+  window.addComment=fvDoSend;
+  window.fvDoSend=fvDoSend;
+  document.addEventListener('DOMContentLoaded',function(){ var b=document.getElementById('sendCommentBtn'); if(b) b.addEventListener('click',fvDoSend); });
+  setTimeout(function(){ var b=document.getElementById('sendCommentBtn'); if(b) b.addEventListener('click',fvDoSend); },500);
+  setTimeout(function(){ var b=document.getElementById('sendCommentBtn'); if(b) b.addEventListener('click',fvDoSend); },2000);
   window.openComments=async function(id){
     try{window.currentId=id;}catch(e){}
-    var v=null; try{v=window.videos.find(function(x){return x.id===id;});}catch(e){}
-    if(!v){ if(typeof _origOpen==='function') return _origOpen(id); return; }
+    var v=null; try{v=window.fvFindVideo(id);}catch(e){}
+    if(!v) return;
     fvShowFor(v);
     startAuto();
     try{
@@ -610,26 +701,7 @@ fvLoad();setInterval(fvLoad,5000);
       list2.forEach(function(sv){var lk2=(sv.link||sv.Link||sv.url||'').toString().trim(); if(lk2===v.link.trim() && Array.isArray(sv.comments)) v.comments=fvClean((v.comments||[]).concat(sv.comments));});
       try{ var sc=JSON.parse(localStorage.getItem('freddyv_comments_v2')||'{}'); var loc=sc[v.link.trim()]||[]; if(loc.length) v.comments=fvClean((v.comments||[]).concat(loc)); }catch(e){}
       fvShowFor(v);
-      try{if(typeof window.render==='function') window.render();}catch(e){}
-      try{if(typeof window.updatePublishStats==='function') window.updatePublishStats();}catch(e){}
     }catch(e){}
-  };
-  window.addComment=async function(){
-    var nameEl=document.getElementById('commentName'); var textEl=document.getElementById('commentText');
-    var name=(nameEl?nameEl.value.trim():'')||window.myChannel||'Fan'; var text=textEl?textEl.value.trim():'';
-    if(!text) return;
-    var v=null; try{v=window.videos.find(function(x){return x.id===window.currentId;});}catch(e){}
-    if(!v) return;
-    // 1. Ça apparaît tout de suite chez toi, comme TikTok
-    v.comments=fvClean((v.comments||[]).concat([{name:name,text:text}]));
-    try{var k2=(v.link||v.id||'').trim(); var sc=JSON.parse(localStorage.getItem('freddyv_comments_v2')||'{}'); sc[k2]=v.comments; localStorage.setItem('freddyv_comments_v2',JSON.stringify(sc));}catch(e){}
-    if(textEl) textEl.value=''; fvShowFor(v);
-    // 2. On envoie au serveur pour que tout le monde le voie automatiquement
-    try{await fetch(API_URL,{method:'POST',body:JSON.stringify({action:'comment',videoId:window.currentId,link:v.link,name:name,text:text})});}catch(e){}
-    // 3. On relance la synchro auto
-    setTimeout(function(){ if(typeof fvLoad==='function') fvLoad(); },500);
-    try{if(typeof window.render==='function') window.render();}catch(e){}
-    try{if(typeof window.updatePublishStats==='function') window.updatePublishStats();}catch(e){}
   };
 })();
 </script>
