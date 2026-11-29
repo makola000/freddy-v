@@ -121,7 +121,7 @@ header button{background:#fe2c55;color:#fff;border:none;padding:7px 12px;border-
 <button onclick="closePublish()" style="background:#eee;color:#111;margin-top:10px">Annuler</button>
 <div class="statsBox">
 <h3>👥 VISITEURS POUR TOUT LE MONDE + 📊 CHIFFRES RÉELS</h3>
-<p style="font-size:12px;color:#00e676;text-align:center;margin-bottom:10px">✅ Maintenant ce chiffre est le même pour tout le monde, pas juste ton téléphone !</p>
+<p style="font-size:12px;color:#00e676;text-align:center;margin-bottom:10px">✅ 1 téléphone par jour = 1 visiteur. C'est réel, c'est ce que Google AdSense veut.</p>
 <div class="statsGrid">
 <div class="statCard green"><b id="statTodayVisitors">...</b><small>👥 Visiteurs Aujourd'hui - TOUT LE MONDE</small></div>
 <div class="statCard green"><b id="statTotalVisitors">...</b><small>👥 Total Visiteurs - TOUT LE MONDE</small></div>
@@ -136,7 +136,7 @@ header button{background:#fe2c55;color:#fff;border:none;padding:7px 12px;border-
 <p id="visitorInfo" style="font-size:12px;color:#ccc;margin-top:6px;text-align:center"></p>
 <div style="background:#0a2a43;border-radius:10px;padding:10px;margin-top:10px;text-align:center;font-size:12px;color:#fff">📈 <b>Google Analytics - freddy-chat-d7685</b><br>ID : G-8SJX6NZFX9<br><span id="gaStatus" style="color:#00e676">✅ Analytics activé : G-8SJX6NZFX9</span></div>
 <div id="myVideosList" style="margin-top:12px"></div>
-<button onclick="updatePublishStats();refreshGlobalVisitors(true)" style="background:#fe2c55;margin-top:10px">🔄 ACTUALISER MES CHIFFRES RÉELS - TOUT LE MONDE</button>
+<button onclick="updatePublishStats();refreshGlobalVisitors(false)" style="background:#fe2c55;margin-top:10px">🔄 ACTUALISER MES CHIFFRES RÉELS - TOUT LE MONDE</button>
 </div>
 <div style="background:#f5f5f5;border-radius:12px;padding:10px;text-align:center;margin:10px 0"><ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-6553183721717606" data-ad-slot="auto" data-ad-format="auto" data-full-width-responsive="true"></ins><script>(adsbygoogle = window.adsbygoogle || []).push({});</script></div>
 <p class="footerLinks"><a onclick="openInfo('aboutPage')">À Propos</a> • <a onclick="openInfo('privacyPage')">Confidentialité</a> • <a onclick="openInfo('termsPage')">Conditions</a> • <a onclick="openInfo('contactPage')">Contact</a><br>Freddy V, Kolwezi - contact@freddy-v.com</p>
@@ -235,7 +235,8 @@ function normalizeChannel(nom){
 }
 let videos=[];let filtered=[];let currentId=null;let currentSearch='';
 let deviceId=localStorage.getItem('freddyv_device')||('dev_'+Math.random().toString(36).slice(2,9));localStorage.setItem('freddyv_device',deviceId);
-function todayStr(){let d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();}
+// DATE : 2026-11-29 avec zéros - sinon le serveur ne reconnait pas le jour
+function todayStr(){let d=new Date();let y=d.getFullYear();let m=String(d.getMonth()+1).padStart(2,'0');let day=String(d.getDate()).padStart(2,'0');return y+'-'+m+'-'+day;}
 function trackEvent(name,params){try{if(typeof gtag==='function'){gtag('event',name,params||{});}}catch(e){}}
 let seen=JSON.parse(localStorage.getItem('freddyv_seen_daily')||'{}');
 let myLikes=JSON.parse(localStorage.getItem('freddyv_my_likes')||'{}');
@@ -248,25 +249,41 @@ let visitorData={total:0,byDay:{}};
 let globalVisitorsLoaded=false;
 try{let savedV=JSON.parse(localStorage.getItem('freddyv_visitors_global')||'{}'); if(savedV.total) visitorData=savedV;}catch(e){}
 function saveGlobalVisitors(){localStorage.setItem('freddyv_visitors_global',JSON.stringify(visitorData));}
+function getTodayVisitors(){
+  let d=visitorData.byDay||{};
+  // On accepte les 2 formats de date, pour ne plus avoir 0 à cause du format
+  return Number(d[todayStr()])||Number(d[todayStr().replace(/-0/g,'-')])||0;
+}
+// === REGLE REELLE POUR ADSENSE : 1 TELEPHONE PAR JOUR = 1 VISITEUR ===
 async function refreshGlobalVisitors(forceHit){
   try{
     let today=todayStr();
     let lastVisit=localStorage.getItem('freddyv_last_visit_day');
+    // 1er passage de CE téléphone AUJOURD'HUI ?
     if(lastVisit!==today){
+      // OUI : c'est un vrai nouveau visiteur aujourd'hui
       localStorage.setItem('freddyv_last_visit_day',today);
+      // +1 tout de suite en local, pour ne plus voir 0 même si le serveur met du temps
+      if(!visitorData.byDay) visitorData.byDay={};
+      visitorData.byDay[today]=getTodayVisitors()+1;
+      visitorData.total=Number(visitorData.total||0)+1;
+      saveGlobalVisitors(); updatePublishStats();
       try{
-        let r=await fetch(API_URL+'?action=visit&deviceId='+encodeURIComponent(deviceId)+'&day='+encodeURIComponent(today));
+        let r=await fetch(API_URL+'?action=visit&deviceId='+encodeURIComponent(deviceId)+'&day='+encodeURIComponent(today)+'&t='+Date.now());
         let j=await r.json();
-        if(j.totalVisitors!==undefined) visitorData.total=j.totalVisitors;
-        if(j.todayVisitors!==undefined){ if(!visitorData.byDay) visitorData.byDay={}; visitorData.byDay[today]=j.todayVisitors; }
+        // Le serveur doit gagner, mais jamais redescendre en dessous de notre +1 réel
+        if(j.totalVisitors!==undefined && Number(j.totalVisitors)>Number(visitorData.total)) visitorData.total=Number(j.totalVisitors);
+        if(j.todayVisitors!==undefined && Number(j.todayVisitors)>getTodayVisitors()) visitorData.byDay[today]=Number(j.todayVisitors);
+        // Si le serveur renvoie 0 à cause d'un bug, on garde notre +1 réel
       }catch(e){}
       trackEvent('visit_site',{day:today,property:GA_PROPERTY});
     } else {
+      // DEJA COMPTÉ AUJOURD'HUI : on ne recompte PAS, on lit juste le total pour tout le monde
       try{
-        let r=await fetch(API_URL);
+        let r=await fetch(API_URL+'?t='+Date.now());
         let d=await r.json();
-        if(d.totalVisitors!==undefined) visitorData.total=d.totalVisitors;
-        if(d.todayVisitors!==undefined){ if(!visitorData.byDay) visitorData.byDay={}; visitorData.byDay[today]=d.todayVisitors; }
+        if(d.totalVisitors!==undefined && Number(d.totalVisitors)>Number(visitorData.total)) visitorData.total=Number(d.totalVisitors);
+        if(d.todayVisitors!==undefined && Number(d.todayVisitors)>getTodayVisitors()){ if(!visitorData.byDay) visitorData.byDay={}; visitorData.byDay[today]=Number(d.todayVisitors); }
       }catch(e){}
     }
     globalVisitorsLoaded=true;
@@ -276,7 +293,6 @@ async function refreshGlobalVisitors(forceHit){
 }
 refreshGlobalVisitors(false);
 setInterval(()=>refreshGlobalVisitors(false),30000);
-function getTodayVisitors(){let d=visitorData.byDay||{};return Number(d[todayStr()])||0;}
 function keyOf(v){return (v.link||v.id||'').trim();}
 function getCounts(v){let k=keyOf(v);if(!realCounts[k])realCounts[k]={views:0,likes:0,shares:0};if(realCounts[k].shares===undefined)realCounts[k].shares=0;return realCounts[k];}
 function saveCounts(){localStorage.setItem('freddyv_real_counts_v2',JSON.stringify(realCounts));}
